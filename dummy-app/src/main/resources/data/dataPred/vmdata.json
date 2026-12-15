@@ -1,0 +1,9 @@
+{
+  "requestType": "REQUEST FUTURE BEHAVIOUR",
+  "vmsCount": 2,
+  "featureName": "usage",
+  "basedOnLast": 60,
+  "predictionLength": 60,
+  "threshold": 0.6,
+  "modelType": "lr"
+}
