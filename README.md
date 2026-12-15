@@ -1,4 +1,4 @@
-# Digital Twin – IoT/Fog/Cloud szimuláció
+# Digital Twin Frontend
 
 Ez a repository egy digitális iker alapú szimulációs rendszert tartalmaz. A Java Spring Boot szolgáltatások virtuális gépek és IoT/Fog/Cloud környezetek adatait fogadják, tárolják és dolgozzák fel; szimulációkat, előrejelzéseket és skálázási javaslatokat készítenek. A React-alapú webes felület ezeket az adatokat és eredményeket jeleníti meg.
 
