@@ -66,6 +66,58 @@ class PhysicalMachineServiceTest {
     }
 
     @Test
+    void splitsMaximumPredictedLoadWithoutNegativeConsumption() throws Exception {
+        Timed.resetTimed();
+        try {
+            PowerStateService powerStateService = new PowerStateService();
+            RepositoryService repositoryService = new RepositoryService(powerStateService);
+            PhysicalMachineService physicalMachineService = new PhysicalMachineService(
+                    repositoryService,
+                    new NetworkConfigurationService()
+            );
+            IaaSManagerService iaasManagerService = new IaaSManagerService(
+                    repositoryService,
+                    physicalMachineService,
+                    powerStateService
+            );
+            SimulationContext context = new SimulationContext(
+                    iaasManagerService.initializeIaaS(2));
+            var originalVm = new VmBuilder()
+                    .withName("Original VM")
+                    .withStartupProcess(0)
+                    .withNetworkTraffic(0)
+                    .withDisk(0)
+                    .withResources(4, 1_000, 8_192)
+                    .build(context);
+            var backupVm = new VmBuilder()
+                    .withName("Backup VM")
+                    .withStartupProcess(0)
+                    .withNetworkTraffic(0)
+                    .withDisk(0)
+                    .withResources(4, 1_000, 8_192)
+                    .build(context);
+
+            Timed.simulateUntilLastEvent();
+            context.getFileSizes().put("Original VM", 0);
+
+            new TaskExecutor().distributeTaskBetweenVms(
+                    originalVm,
+                    backupVm,
+                    101,
+                    context,
+                    "Original VM"
+            );
+
+            assertEquals(101, context.getMetrics().getTotalTasks());
+            Timed.simulateUntilLastEvent();
+            assertEquals(2, context.getMetrics().getTaskCompletionTimeDistribution()
+                    .values().stream().mapToInt(Integer::intValue).sum());
+        } finally {
+            Timed.resetTimed();
+        }
+    }
+
+    @Test
     void simulationFailsClearlyWhenNoVmCanBeDeployed() throws Exception {
         Timed.resetTimed();
         try {
@@ -91,6 +143,14 @@ class PhysicalMachineServiceTest {
             );
 
             assertTrue(exception.getMessage().contains("No virtual machines were deployed"));
+
+            // Kért, de el nem helyezett VM esetén a hiba megnevezi a VM-et
+            context.getMaxInstrPerSecond().put("vm-missing", 1L);
+            IllegalStateException missingVm = assertThrows(
+                    IllegalStateException.class,
+                    () -> lifecycleManager.startSimulation(context)
+            );
+            assertTrue(missingVm.getMessage().contains("vm-missing"));
         } finally {
             Timed.resetTimed();
         }

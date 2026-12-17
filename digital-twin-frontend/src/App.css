@@ -277,6 +277,31 @@ textarea:focus {
   background: #b91c1c;
 }
 
+.experiment-history-name strong,
+.experiment-history-name small {
+  display: block;
+}
+
+.experiment-history-name small {
+  margin-top: 4px;
+  color: #94a3b8;
+  overflow-wrap: anywhere;
+}
+
+.experiment-history-description {
+  display: block;
+  margin-top: 4px;
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.experiment-picker-item .experiment-picker-description {
+  color: #cbd5e1;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
 .profile-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -1108,6 +1133,26 @@ textarea:focus {
   text-transform: uppercase;
 }
 
+.sort-button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.sort-button:hover,
+.comparison-table th[aria-sort="ascending"] .sort-button,
+.comparison-table th[aria-sort="descending"] .sort-button {
+  color: #f8fafc;
+}
+
 .comparison-table td {
   color: #f8fafc;
 }
@@ -1115,6 +1160,15 @@ textarea:focus {
 .comparison-table td.backend-error {
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+.prediction-values-panel {
+  margin-top: 20px;
+}
+
+.prediction-values-panel h4 {
+  margin: 0 0 6px;
+  color: #f8fafc;
 }
 
 .scaling-timeline {

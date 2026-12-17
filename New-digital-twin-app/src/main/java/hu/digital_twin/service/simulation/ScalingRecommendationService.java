@@ -14,9 +14,8 @@ public class ScalingRecommendationService {
             RequestData requestData,
             Map<String, List<Double>> prediction
     ) {
-        double thresholdPercent = requestData.getThreshold() <= 1
-                ? requestData.getThreshold() * 100
-                : requestData.getThreshold();
+        double thresholdPercent =
+                SimulationConstants.thresholdToPercent(requestData.getThreshold());
         int currentVmCount = Math.max(1, requestData.getVmsCount());
         List<Map<String, Object>> recommendations = new ArrayList<>();
 
@@ -30,7 +29,8 @@ public class ScalingRecommendationService {
                 Map<String, Object> recommendation = new LinkedHashMap<>();
                 recommendation.put("vmName", entry.getKey());
                 recommendation.put("action", "SCALE_OUT");
-                recommendation.put("recommendedLaunchAtSeconds", index * 60);
+                recommendation.put("recommendedLaunchAtSeconds",
+                        index * SimulationConstants.SECONDS_PER_READING);
                 recommendation.put("predictedLoad", load);
                 recommendation.put("threshold", thresholdPercent);
                 recommendation.put("currentVmCount", currentVmCount);

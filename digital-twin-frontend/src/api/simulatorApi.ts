@@ -270,6 +270,14 @@ function readOptionalDistribution(
     return distribution;
 }
 
+// A VM által percenként mozgatott adat (MB) a beállított sávszélesség teljes kihasználásával:
+// kbit/s * 60 s / 8 = kB/perc, / 1000 = MB/perc, a csomagvesztéssel csökkentve.
+function estimateDataPerMinuteMb(vm: VirtualMachine): number {
+    const { bandwidthKbps, packetLossPercent } = vm.networkProfile;
+    const megabytes = (bandwidthKbps * 60) / 8 / 1000 * (1 - packetLossPercent / 100);
+    return Math.max(0, Math.round(megabytes));
+}
+
 export function createSimulatorPayload(
     virtualMachines: VirtualMachine[],
     profiles: LoadProfile[],
@@ -317,7 +325,7 @@ export function createSimulatorPayload(
                 networkTraffic:
                 Math.round(vm.networkProfile.requestRatePerSecond),
                 usage: loadProfile?.startLoad ?? 0,
-                dataSinceLastSave: 0,
+                dataSinceLastSave: estimateDataPerMinuteMb(vm),
                 loadProfileId: vm.loadProfileId,
             };
         }),
@@ -350,8 +358,10 @@ export type ExperimentPayload = {
     scenarioDurationSeconds: number;
 };
 
-export type ExperimentRecord = ExperimentPayload & {
+export type ExperimentRecord = Omit<ExperimentPayload, "status"> & {
     experimentId: string;
+    status: "DRAFT" | "CONFIGURED" | "RUNNING" | "COMPLETED" | "FAILED" | "STOPPED";
+    displayName?: string;
     createdAt: string;
     updatedAt?: string;
     errorMessage?: string;
@@ -433,6 +443,15 @@ export async function listExperiments(): Promise<ExperimentRecord[]> {
         );
     }
     return response.json() as Promise<ExperimentRecord[]>;
+}
+
+export async function deleteExperiment(experimentId: string): Promise<void> {
+    const response = await fetch(`/api/experiments/${experimentId}`, {
+        method: "DELETE",
+    });
+    if (!response.ok) {
+        throw new Error(`Failed to delete experiment: ${response.status}`);
+    }
 }
 
 export async function getExperiment(

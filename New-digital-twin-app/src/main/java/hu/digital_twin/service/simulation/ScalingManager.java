@@ -37,18 +37,28 @@ public class ScalingManager {
                                    RequestData lastUpdateData, Map<String, VirtualMachine> backUpVms,
                                    double loadThreshold) throws Exception {
         int lastBackupCreationMinute = 0;
+        double thresholdPercent = SimulationConstants.thresholdToPercent(loadThreshold);
 
-        // Összes fizikai gép bejárása
+        // Az eredeti VM-ek összegyűjtése előre, hogy a közben létrejövő backup VM-ek
+        // ne kerüljenek be még egyszer a bejárásba és a számlálásba
+        List<VirtualMachine> originalVms = new ArrayList<>();
         for (PhysicalMachine pm : context.getIaasContext().iaas.machines) {
-            List<VirtualMachine> vms = new ArrayList<>(pm.listVMs());
+            originalVms.addAll(pm.listVMs());
+        }
 
-            for (VirtualMachine vm : vms) {
-                context.incrementVmCount();
+        for (VirtualMachine vm : originalVms) {
+            context.incrementVmCount();
 
-                // Egy adott VM predikciós terhelésének feldolgozása
-                lastBackupCreationMinute = Math.max(lastBackupCreationMinute,
-                        processVmTasks(vm, predictionData, context, lastUpdateData, backUpVms, loadThreshold));
-            }
+            // Egy adott VM predikciós terhelésének feldolgozása
+            lastBackupCreationMinute = Math.max(lastBackupCreationMinute,
+                    processVmTasks(
+                            vm,
+                            predictionData,
+                            context,
+                            lastUpdateData,
+                            backUpVms,
+                            thresholdPercent
+                    ));
         }
 
         return lastBackupCreationMinute;
@@ -76,11 +86,11 @@ public class ScalingManager {
             if (loads.get(i) >= loadThreshold) {
                 // Túlterhelés esetén backup VM létrehozása / használata
                 lastBackupCreationMinute = Math.max(lastBackupCreationMinute,
-                        handleHighLoad(vm, vmId, loads.get(i), tasks.get(i), context,
+                        handleHighLoad(vm, vmId, tasks.get(i), context,
                                 lastUpdateData, backUpVms, i));
             } else {
                 // Normál terhelés esetén csak egy VM-et használ
-                handleNormalLoad(vm, vmId, loads.get(i), tasks.get(i), context);
+                handleNormalLoad(vm, vmId, tasks.get(i), context);
             }
         }
 
@@ -91,12 +101,12 @@ public class ScalingManager {
      * Túlterhelés esetén új backup VM létrehozása vagy meglévő használata,
      * majd a feladat szétosztása.
      */
-    private int handleHighLoad(VirtualMachine vm, String vmId, double load, int task,
+    private int handleHighLoad(VirtualMachine vm, String vmId, int task,
                                SimulationContext context, RequestData lastUpdateData,
                                Map<String, VirtualMachine> backUpVms, int minute) throws Exception {
         if (backUpVms.containsKey(vmId)) {
             // Már létező backup VM-et használunk
-            taskExecutor.distributeTaskBetweenVms(vm, backUpVms.get(vmId), load, task, context, vmId);
+            taskExecutor.distributeTaskBetweenVms(vm, backUpVms.get(vmId), task, context, vmId);
             return 0;
         } else {
             // Új backup VM létrehozása
@@ -105,8 +115,13 @@ public class ScalingManager {
             // Szimulációs idő léptetése a következő percig
             simulateUntilMinute(minute);
 
+            if (backUpVms.get(vmId).getResourceAllocation() == null) {
+                throw new IllegalStateException("No free capacity for the backup VM of " + vmId
+                        + ". Increase the number of physical machines.");
+            }
+
             // Feladat szétosztása backup és eredeti VM között
-            taskExecutor.distributeTaskBetweenVms(vm, backUpVms.get(vmId), load, task, context, vmId);
+            taskExecutor.distributeTaskBetweenVms(vm, backUpVms.get(vmId), task, context, vmId);
             return minute;
         }
     }
@@ -114,9 +129,9 @@ public class ScalingManager {
     /**
      * Normál terhelés esetén a feladatot az eredeti VM-re rendeli hozzá.
      */
-    private void handleNormalLoad(VirtualMachine vm, String vmId, double load, int task,
+    private void handleNormalLoad(VirtualMachine vm, String vmId, int task,
                                   SimulationContext context) throws Exception {
-        taskExecutor.executeNormalTask(vm, vmId, load, task, context);
+        taskExecutor.executeNormalTask(vm, vmId, task, context);
     }
 
     /**

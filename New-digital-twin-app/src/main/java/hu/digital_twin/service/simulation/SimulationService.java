@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Refaktorált szimuláció szolgáltatás
@@ -39,6 +40,10 @@ public class SimulationService {
     private final PredictionDataProcessor dataProcessor;
     private final TaskExecutor taskExecutor;
     private final ScalingManager scalingManager;
+
+    // A szimulátor (Timed, EnergyDataCollector) globális, statikus állapotot használ,
+    // ezért egyszerre csak egy szimuláció futhat.
+    private static final ReentrantLock SIMULATION_LOCK = new ReentrantLock(true);
 
     public SimulationService(RequestDataService requestDataService,
                              PredictionService predictionService,
@@ -69,21 +74,40 @@ public class SimulationService {
      * Elindítja a predikciót skálázás nélkül
      */
     public String usePredictionWithoutScaling(RequestData currentRequestData) throws SimulationException {
-        return strategies.get("prediction_no_scaling").execute(currentRequestData);
+        return runExclusively("prediction_no_scaling", currentRequestData);
     }
 
     /**
      * Elindítja a predikciót skálázással
      */
     public String usePredictionWithScaling(RequestData currentRequestData) throws SimulationException {
-        return strategies.get("prediction_with_scaling").execute(currentRequestData);
+        return runExclusively("prediction_with_scaling", currentRequestData);
     }
 
     /**
      * Lefuttatja az alap baseline predikciót
      */
     public String doBaseline(RequestData currentRequestData) throws SimulationException {
-        return strategies.get("baseline").execute(currentRequestData);
+        return runExclusively("baseline", currentRequestData);
+    }
+
+    /**
+     * Egy stratégia futtatása kizárólagosan, tiszta szimulátor-állapottal.
+     * A takarítás hiba esetén is lefut: egy bent maradt energiamérő ismétlődő eseménye miatt
+     * a következő szimuláció Timed.simulateUntilLastEvent() hívása soha nem érne véget.
+     */
+    private String runExclusively(String strategyName, RequestData requestData) throws SimulationException {
+        SIMULATION_LOCK.lock();
+        try {
+            lifecycleManager.resetSimulatorState();
+            return strategies.get(strategyName).execute(requestData);
+        } finally {
+            try {
+                lifecycleManager.resetSimulatorState();
+            } finally {
+                SIMULATION_LOCK.unlock();
+            }
+        }
     }
 
     /**

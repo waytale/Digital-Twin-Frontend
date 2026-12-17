@@ -21,6 +21,7 @@ import java.util.List;
 public class ChartService {
 
     private static final List<String> LABELS = List.of("Baseline", "Prediction without scaling", "Prediction with scaling");
+    public static final int REQUIRED_SIMULATION_COUNT = LABELS.size();
     private static final List<String> METRICS = List.of(
             "Total IoT cost in USD",
             "Total energy consumption in kWh",
@@ -29,6 +30,7 @@ public class ChartService {
     );
 
     public void generateCharts(List<SimulationResultDto> simulations) throws IOException {
+        validateSimulationCount(simulations);
         for (String metric : METRICS) {
             CategoryChart chart = new CategoryChartBuilder()
                     .width(900).height(600)
@@ -61,6 +63,7 @@ public class ChartService {
     }
 
     public void generateComparisonTableImage(List<SimulationResultDto> simulations) throws IOException {
+        validateSimulationCount(simulations);
         int cellWidth = 250, cellHeight = 40;
         int cols = 1 + simulations.size();
         int rows = 1 + METRICS.size();
@@ -121,6 +124,15 @@ public class ChartService {
         Files.createDirectories(outputPath);
         String filename = "received_files/simulation_table_" + System.currentTimeMillis() + ".png";
         ImageIO.write(tableImage, "png", new File(filename));
+    }
+
+    private void validateSimulationCount(List<SimulationResultDto> simulations) {
+        if (simulations.size() != REQUIRED_SIMULATION_COUNT) {
+            throw new IllegalArgumentException(
+                    "Expected " + REQUIRED_SIMULATION_COUNT
+                            + " simulation results, got " + simulations.size() + "."
+            );
+        }
     }
 }
 

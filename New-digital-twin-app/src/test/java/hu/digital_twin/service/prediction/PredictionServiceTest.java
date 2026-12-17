@@ -20,6 +20,13 @@ class PredictionServiceTest {
     }
 
     @Test
+    void mapsCpuFeatureToUsageColumn() {
+        assertEquals("usage", PredictionService.toDatabaseFeature("CPU"));
+        assertEquals("usage", PredictionService.toDatabaseFeature("usage"));
+        assertEquals("ram", PredictionService.toDatabaseFeature("ram"));
+    }
+
+    @Test
     void rejectsUnsupportedModelNames() {
         assertThrows(
                 PredictionException.class,

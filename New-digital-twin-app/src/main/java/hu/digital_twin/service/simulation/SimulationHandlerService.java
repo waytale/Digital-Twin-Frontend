@@ -7,7 +7,10 @@ import hu.digital_twin.service.prediction.PredictionService;
 import hu.digital_twin.service.experiment.ExperimentResultService;
 import hu.digital_twin.service.experiment.ExperimentService;
 import hu.digital_twin.model.ExperimentStatus;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 
 import java.util.List;
 import java.util.Map;
@@ -20,6 +23,8 @@ import java.util.LinkedHashMap;
  */
 @Service
 public class SimulationHandlerService {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(SimulationHandlerService.class);
 
     private final DataSenderService dataSenderService;
     private final PredictionService predictionService;
@@ -151,10 +156,7 @@ public class SimulationHandlerService {
                     "result", result
             ));
             simulationRunService.complete(runId, result);
-            dataSenderService.sendData(
-                    jsonResult,
-                    "http://localhost:8082/dummy/receiveData"
-            );
+            sendResultToDummyApp(simulationType, jsonResult);
         } catch (Exception exception) {
             simulationRunService.fail(runId, exception);
             results.put(simulationType, Map.of(
@@ -162,6 +164,16 @@ public class SimulationHandlerService {
                     "status", "FAILED",
                     "errorMessage", String.valueOf(exception.getMessage())
             ));
+        }
+    }
+
+    // A kész szimuláció eredménye akkor is érvényes, ha a dummy app nem érhető el
+    private void sendResultToDummyApp(String simulationType, String jsonResult) {
+        try {
+            dataSenderService.sendData(jsonResult, "http://localhost:8082/dummy/receiveData");
+        } catch (RestClientException exception) {
+            LOGGER.warn("Could not send {} result to the dummy app: {}",
+                    simulationType, exception.getMessage());
         }
     }
 

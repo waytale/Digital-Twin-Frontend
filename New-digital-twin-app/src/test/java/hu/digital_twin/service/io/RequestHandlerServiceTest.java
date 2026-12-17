@@ -5,6 +5,7 @@ import hu.digital_twin.service.simulation.SimulationHandlerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -58,12 +59,17 @@ class RequestHandlerServiceTest {
         Map<String, Object> simulations = Map.of(
                 "baseline", Map.of("status", "COMPLETED")
         );
-        when(simulationHandlerService.sendFutureBehaviour(request)).thenReturn(simulations);
+        List<Map<String, Object>> recommendations = List.of(Map.of("vmName", "vm-1"));
+        // A szolgáltatás módosítható Mapet ad vissza, benne a skálázási javaslatokkal
+        Map<String, Object> serviceResult = new HashMap<>(simulations);
+        serviceResult.put("scalingRecommendations", recommendations);
+        when(simulationHandlerService.sendFutureBehaviour(request)).thenReturn(serviceResult);
 
         Object response = requestHandlerService.handleRequest(request);
 
         assertEquals("COMPLETED", ((Map<?, ?>) response).get("status"));
         assertEquals(simulations, ((Map<?, ?>) response).get("simulations"));
+        assertEquals(recommendations, ((Map<?, ?>) response).get("scalingRecommendations"));
     }
 
     @Test

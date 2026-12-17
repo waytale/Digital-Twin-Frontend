@@ -32,6 +32,7 @@ public class SimulationRun {
     private Long totalVmTasksSimulated;
     private Integer numberOfVmsUtilized;
     private Double averageTaskCompletionTimeMs;
+    @Column(name = "task_completion_time_p95_ms")
     private Double taskCompletionTimeP95Ms;
     private Integer overdueTaskCount;
     private Double overdueTaskRate;

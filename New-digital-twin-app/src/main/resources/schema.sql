@@ -29,9 +29,15 @@ CREATE TABLE IF NOT EXISTS experiment (
                                        created_at TEXT NOT NULL,
                                        updated_at TEXT,
                                        error_message TEXT,
+                                       display_name TEXT,
                                        scenario_duration_seconds INTEGER NOT NULL DEFAULT 60,
                                        prediction_configuration_id INTEGER,
                                        simulation_configuration_id INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS experiment_name_sequence (
+                                       profile_name TEXT PRIMARY KEY NOT NULL,
+                                       last_number INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS experiment_vm (
@@ -54,6 +60,7 @@ CREATE TABLE IF NOT EXISTS load_profile (
                                        id INTEGER PRIMARY KEY AUTOINCREMENT,
                                        profile_id TEXT NOT NULL,
                                        name TEXT NOT NULL,
+                                       description TEXT,
                                        type TEXT NOT NULL,
                                        duration_seconds INTEGER NOT NULL,
                                        sampling_seconds INTEGER NOT NULL,
