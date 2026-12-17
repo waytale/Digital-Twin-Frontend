@@ -46,7 +46,7 @@ public class PredictionService {
         );
         ProcessBuilder processBuilder = new ProcessBuilder(
                 pythonExecutable, scriptPath,
-                requestData.getFeatureName(),
+                toDatabaseFeature(requestData.getFeatureName()),
                 Integer.toString(requestData.getBasedOnLast() * 12),
                 Integer.toString(requestData.getPredictionLength() * 60),
                 Integer.toString(requestData.getVmsCount()),
@@ -120,6 +120,14 @@ public class PredictionService {
             return virtualEnvironmentPython.toAbsolutePath().toString();
         }
         return "python";
+    }
+
+    /**
+     * A felület "CPU" jellemzője a CPU-terhelést jelenti, amit a vm_data.usage oszlop tárol.
+     * (A vm_data.cpu oszlop a magok száma.)
+     */
+    static String toDatabaseFeature(String featureName) {
+        return "cpu".equalsIgnoreCase(featureName) ? "usage" : featureName;
     }
 
     static String toPythonModelType(String modelType) {

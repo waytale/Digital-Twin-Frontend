@@ -25,9 +25,7 @@ export const translations = {
     loadConfiguration: "LOAD CONFIGURATION",
     profiles: "Load profiles",
     load: "Load",
-    loadLocally: "Load locally",
     save: "Save",
-    saveLocally: "Save locally",
     newProfile: "New profile",
     deleteProfile: "Delete profile",
 
@@ -53,10 +51,7 @@ export const translations = {
     spike: "Spike load",
     random: "Random load",
 
-    saved: "Scenario saved.",
-    noSavedProfiles: "No saved scenario or profiles found.",
     minimumProfile: "At least one profile must remain.",
-    invalidProfiles: "The saved scenario or profiles could not be loaded.",
     simulationResults: "Simulation results",
     runtime: "Runtime",
     iotCost: "IoT cost",
@@ -82,6 +77,9 @@ export const translations = {
     comparison: "RESULT COMPARISON",
     comparisonTitle: "Simulation run comparison",
     run: "Run",
+    predictionValues: "Prediction values",
+    forecastTime: "Forecast time",
+    predictedLoad: "Predicted load",
 } as const;
 
 export type Language = "en";

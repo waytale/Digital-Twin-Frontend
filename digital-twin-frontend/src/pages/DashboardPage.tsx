@@ -11,6 +11,7 @@ import {
     getSimulationRun,
     listSimulationRunsForExperiment,
     listExperiments,
+    deleteExperiment,
     saveConfiguration,
     saveExperiment,
     sendResultToDummyApp,
@@ -54,15 +55,6 @@ type LoadedExperimentConfiguration = {
     experimentId: string;
     virtualMachines: VirtualMachine[];
     profiles: LoadProfile[];
-    predictionConfig: PredictionConfig;
-    simulationConfiguration: ExperimentPayload["simulationConfiguration"];
-    scenarioDurationSeconds: number;
-};
-
-type SavedScenario = {
-    virtualMachines: VirtualMachine[];
-    profiles: LoadProfile[];
-    selectedProfileId: string;
     predictionConfig: PredictionConfig;
     simulationConfiguration: ExperimentPayload["simulationConfiguration"];
     scenarioDurationSeconds: number;
@@ -202,7 +194,12 @@ function DashboardPage() {
         SimulationRun[]
     >([]);
     const [experiments, setExperiments] = useState<ExperimentRecord[]>([]);
+    const [experimentSort, setExperimentSort] = useState<ExperimentSort>({
+        key: "date",
+        ascending: false,
+    });
     const [experimentsLoaded, setExperimentsLoaded] = useState(false);
+    const [deletingExperimentId, setDeletingExperimentId] = useState("");
     const [showBackendExperimentPicker, setShowBackendExperimentPicker] =
         useState(false);
     const [backendExperimentPickerLoading, setBackendExperimentPickerLoading] =
@@ -296,6 +293,33 @@ function DashboardPage() {
             setExperimentError(
                 error instanceof Error ? error.message : "Failed to load experiment."
             );
+        }
+    };
+
+    const deleteExperimentSafely = async (
+        experimentId: string,
+        displayTitle: string
+    ) => {
+        if (!window.confirm(`Permanently delete "${displayTitle}" and its saved results?`)) {
+            return;
+        }
+
+        setExperimentError("");
+        setDeletingExperimentId(experimentId);
+        try {
+            await deleteExperiment(experimentId);
+            setExperiments((current) =>
+                current.filter((experiment) => experiment.experimentId !== experimentId)
+            );
+            if (currentExperimentId === experimentId) {
+                setCurrentExperimentId("");
+            }
+        } catch (error) {
+            setExperimentError(
+                error instanceof Error ? error.message : "Failed to delete experiment."
+            );
+        } finally {
+            setDeletingExperimentId("");
         }
     };
 
@@ -432,93 +456,6 @@ function DashboardPage() {
                         loadProfileId: remainingProfiles[0].id,
                     }
                     : vm
-            )
-        );
-    };
-
-    const saveProfiles = () => {
-        const savedScenario: SavedScenario = {
-            virtualMachines,
-            profiles,
-            selectedProfileId,
-            predictionConfig,
-            simulationConfiguration,
-            scenarioDurationSeconds,
-        };
-        localStorage.setItem(
-            "digital-twin-load-profiles",
-            JSON.stringify(profiles)
-        );
-        localStorage.setItem(
-            "digital-twin-scenario",
-            JSON.stringify(savedScenario)
-        );
-
-        window.alert(t("saved"));
-    };
-
-    const loadProfilesLocally = () => {
-        const savedProfiles = localStorage.getItem("digital-twin-load-profiles");
-        if (!savedProfiles) {
-            window.alert(t("noSavedProfiles"));
-            return;
-        }
-
-        let parsedProfiles: unknown;
-        try {
-            parsedProfiles = JSON.parse(savedProfiles) as unknown;
-        } catch {
-            window.alert(t("invalidProfiles"));
-            return;
-        }
-
-        if (!Array.isArray(parsedProfiles) || parsedProfiles.length === 0) {
-            window.alert(t("invalidProfiles"));
-            return;
-        }
-
-        const loadedProfiles = parsedProfiles.flatMap((candidate) => {
-            if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
-                return [];
-            }
-
-            const profile = candidate as Partial<LoadProfile>;
-            if (
-                typeof profile.id !== "string" ||
-                typeof profile.name !== "string" ||
-                !["CONSTANT", "RAMP_UP", "RAMP_DOWN", "SPIKE", "RANDOM"].includes(
-                    profile.type ?? ""
-                )
-            ) {
-                return [];
-            }
-
-            return [{
-                ...defaultProfile,
-                ...profile,
-                id: profile.id,
-                name: profile.name,
-                description: profile.description ?? "",
-                spikeStartSeconds: profile.spikeStartSeconds ?? [],
-                randomMinLoad: profile.randomMinLoad ?? profile.startLoad ?? defaultProfile.startLoad,
-                randomMaxLoad: profile.randomMaxLoad ?? 100,
-                randomSeed: profile.randomSeed ?? 1,
-            }];
-        });
-
-        if (loadedProfiles.length !== parsedProfiles.length) {
-            window.alert(t("invalidProfiles"));
-            return;
-        }
-
-        const profileIds = new Set(loadedProfiles.map((profile) => profile.id));
-        setProfiles(loadedProfiles);
-        setSelectedProfileId(loadedProfiles[0].id);
-        setVirtualMachines((currentVms) =>
-            currentVms.map((vm) =>
-                profileIds.has(vm.loadProfileId)
-                    ? vm
-                    : { ...vm, loadProfileId: loadedProfiles[0].id }
             )
         );
     };
@@ -928,7 +865,7 @@ function DashboardPage() {
         });
         Object.entries(predictionSeriesByModel).forEach(([model, values]) => {
             Object.entries(values).forEach(([vmName, loads]) => {
-                loads.forEach((load, index) => rows.push([vmName, String(index * 60), load.toFixed(3), model]));
+                loads.forEach((load, index) => rows.push([vmName, String(index * 5), load.toFixed(3), model]));
             });
         });
         rows.push([]);
@@ -1022,25 +959,37 @@ function DashboardPage() {
     );
 
     const activeVmName = selectedVmName || virtualMachines[0]?.name || "";
-    const selectedVmGeneratedPoints =
-        generatedSamples[activeVmName] ?? generatedSeries[activeVmName] ?? [];
+    const selectedVmGeneratedPoints = generatedSamples[activeVmName] ?? [];
+    const activeVmProfile = profiles.find((profile) =>
+        profile.id === virtualMachines.find((vm) =>
+            vm.name === activeVmName
+        )?.loadProfileId
+    );
+    const predictionIntervalSeconds = activeVmProfile?.samplingSeconds ?? 60;
+    const activeVmPredictionSeries = Object.entries(predictionSeriesByModel)
+        .map(([model, values]) => ({
+            model: model.replaceAll("_", " "),
+            values: values[activeVmName] ?? [],
+        }))
+        .filter((series) => series.values.length > 0);
+    const predictionPointCount = Math.max(
+        0,
+        ...activeVmPredictionSeries.map((series) => series.values.length)
+    );
     const resultSeries: TimeSeries[] = [
-        {
-            name: "Generated load",
-            color: "#38bdf8",
-            points: selectedVmGeneratedPoints,
-        },
-        ...Object.entries(predictionSeriesByModel).map(([model, values], index) => ({
+        ...(selectedVmGeneratedPoints.length > 0
+            ? [{
+                name: "Generated load",
+                color: "#38bdf8",
+                points: selectedVmGeneratedPoints,
+            }]
+            : []),
+        ...activeVmPredictionSeries.map(({ model, values }, index) => ({
             name: `Prediction (${model})`,
             color: ["#f97316", "#a78bfa", "#22c55e"][index % 3],
-            points: (values[activeVmName] ?? []).map((load, pointIndex) => ({
-                time: pointIndex * (
-                    profiles.find((profile) =>
-                        profile.id === virtualMachines.find((vm) =>
-                            vm.name === activeVmName
-                        )?.loadProfileId
-                    )?.samplingSeconds ?? 60
-                ),
+            points: values.map((load, pointIndex) => ({
+                time: (selectedVmGeneratedPoints.at(-1)?.time ?? 0)
+                    + ((pointIndex + 1) * predictionIntervalSeconds),
                 load: Math.max(0, Math.min(100, load)),
             })),
         })),
@@ -1143,6 +1092,76 @@ function DashboardPage() {
         },
         [scenarioDurationSeconds, selectedProfile]
     );
+
+    const experimentPickerItems = experiments.map((experiment) => {
+        const profileNames = Array.from(
+            new Set(
+                experiment.loadProfiles
+                    .map((profile) => profile.name.trim())
+                    .filter(Boolean)
+            )
+        );
+        const profileDescriptions = Array.from(
+            new Set(
+                experiment.loadProfiles
+                    .map((profile) => profile.description?.trim() ?? "")
+                    .filter(Boolean)
+            )
+        );
+        const savedDisplayName = experiment.displayName?.trim() ?? "";
+
+        return {
+            experiment,
+            profileNames,
+            profileDescription: profileDescriptions.join(" · "),
+            hasSavedDisplayName: Boolean(savedDisplayName),
+            title: savedDisplayName || (profileNames.length > 0
+                ? profileNames.join(", ")
+                : experiment.experimentId),
+        };
+    });
+    const experimentTitleCounts = new Map<string, number>();
+    experimentPickerItems.forEach(({ hasSavedDisplayName, title }) => {
+        if (!hasSavedDisplayName) {
+            experimentTitleCounts.set(title, (experimentTitleCounts.get(title) ?? 0) + 1);
+        }
+    });
+    const experimentTitleIndexes = new Map<string, number>();
+    const experimentItems = experimentPickerItems.map((item) => {
+        if (item.hasSavedDisplayName) {
+            return { ...item, displayTitle: item.title };
+        }
+
+        const titleIndex = (experimentTitleIndexes.get(item.title) ?? 0) + 1;
+        experimentTitleIndexes.set(item.title, titleIndex);
+        return {
+            ...item,
+            displayTitle: (experimentTitleCounts.get(item.title) ?? 0) > 1
+                ? `${item.title} ${titleIndex}`
+                : item.title,
+        };
+    });
+    const sortedExperimentItems = [...experimentItems].sort((first, second) => {
+        const byName = first.displayTitle.localeCompare(
+            second.displayTitle, "hu", { numeric: true, sensitivity: "base" }
+        );
+        const byDate = Date.parse(first.experiment.createdAt)
+            - Date.parse(second.experiment.createdAt);
+        const order = experimentSort.key === "name" ? byName || byDate : byDate || byName;
+        return experimentSort.ascending ? order : -order;
+    });
+    const toggleExperimentSort = (key: ExperimentSort["key"]) => {
+        setExperimentSort((current) => current.key === key
+            ? { key, ascending: !current.ascending }
+            // Új oszlopnál: név A-Z, dátum a legújabbal kezdve
+            : { key, ascending: key === "name" });
+    };
+    const experimentAriaSort = (key: ExperimentSort["key"]) =>
+        experimentSort.key !== key
+            ? "none"
+            : experimentSort.ascending ? "ascending" : "descending";
+    const experimentSortIndicator = (key: ExperimentSort["key"]) =>
+        experimentSort.key !== key ? "↕" : experimentSort.ascending ? "▲" : "▼";
 
     return (
         <main className="dashboard-page">
@@ -1250,50 +1269,103 @@ function DashboardPage() {
                         <table className="comparison-table">
                             <thead>
                                 <tr>
-                                    <th>ID</th>
+                                    <th aria-sort={experimentAriaSort("name")}>
+                                        <button
+                                            type="button"
+                                            className="sort-button"
+                                            onClick={() => toggleExperimentSort("name")}
+                                        >
+                                            Profile / ID
+                                            <span aria-hidden="true">
+                                                {experimentSortIndicator("name")}
+                                            </span>
+                                        </button>
+                                    </th>
                                     <th>Status</th>
-                                    <th>Created</th>
+                                    <th aria-sort={experimentAriaSort("date")}>
+                                        <button
+                                            type="button"
+                                            className="sort-button"
+                                            onClick={() => toggleExperimentSort("date")}
+                                        >
+                                            Created
+                                            <span aria-hidden="true">
+                                                {experimentSortIndicator("date")}
+                                            </span>
+                                        </button>
+                                    </th>
                                     <th>VMs</th>
                                     <th>Action</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {experiments.map((experiment) => (
-                                    <tr key={experiment.experimentId}>
-                                        <td>{experiment.experimentId}</td>
-                                        <td>{experiment.status}</td>
-                                        <td>{experiment.createdAt}</td>
-                                        <td>{experiment.virtualMachines.length}</td>
-                                        <td>
-                                            <button
-                                                type="button"
-                                                className="button secondary"
-                                                onClick={() => void loadExperimentSafely(experiment.experimentId)}
-                                            >
-                                                Load
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="button primary"
-                                                onClick={() => {
-                                                    navigateToPage("simulation");
-                                                    void loadExperiment(experiment.experimentId)
-                                                        .then(runFutureBehaviour)
-                                                        .catch((error: unknown) => {
-                                                            setExperimentError(
-                                                                error instanceof Error
-                                                                    ? error.message
-                                                                    : "Failed to load experiment."
-                                                            );
-                                                        });
-                                                }}
-                                                disabled={backendLoading}
-                                            >
-                                                Rerun
-                                            </button>
-                                        </td>
-                                    </tr>
-                                ))}
+                                {sortedExperimentItems.map(
+                                    ({ experiment, displayTitle, profileDescription }) => (
+                                        <tr key={experiment.experimentId}>
+                                            <td className="experiment-history-name">
+                                                <strong>{displayTitle}</strong>
+                                                {profileDescription && (
+                                                    <span className="experiment-history-description">
+                                                        {profileDescription}
+                                                    </span>
+                                                )}
+                                                <small>{experiment.experimentId}</small>
+                                            </td>
+                                            <td>{experiment.status}</td>
+                                            <td>{experiment.createdAt}</td>
+                                            <td>{experiment.virtualMachines.length}</td>
+                                            <td>
+                                                <button
+                                                    type="button"
+                                                    className="button secondary"
+                                                    onClick={() =>
+                                                        void loadExperimentSafely(
+                                                            experiment.experimentId
+                                                        )
+                                                    }
+                                                >
+                                                    Load
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="button primary"
+                                                    onClick={() => {
+                                                        navigateToPage("simulation");
+                                                        void loadExperiment(experiment.experimentId)
+                                                            .then(runFutureBehaviour)
+                                                            .catch((error: unknown) => {
+                                                                setExperimentError(
+                                                                    error instanceof Error
+                                                                        ? error.message
+                                                                        : "Failed to load experiment."
+                                                                );
+                                                            });
+                                                    }}
+                                                    disabled={backendLoading}
+                                                >
+                                                    Rerun
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="button danger"
+                                                    disabled={Boolean(deletingExperimentId)}
+                                                    title="Delete this experiment and its saved results."
+                                                    onClick={() =>
+                                                        void deleteExperimentSafely(
+                                                            experiment.experimentId,
+                                                            displayTitle
+                                                        )
+                                                    }
+                                                >
+                                                    {deletingExperimentId
+                                                        === experiment.experimentId
+                                                        ? "Deleting..."
+                                                        : "Delete"}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    )
+                                )}
                             </tbody>
                         </table>
                     </div>
@@ -1373,14 +1445,6 @@ function DashboardPage() {
                         <button
                             type="button"
                             className="button secondary"
-                            onClick={loadProfilesLocally}
-                        >
-                            {t("loadLocally")}
-                        </button>
-
-                        <button
-                            type="button"
-                            className="button secondary"
                             onClick={() => void openBackendExperimentPicker()}
                             disabled={backendExperimentPickerLoading}
                         >
@@ -1390,9 +1454,10 @@ function DashboardPage() {
                         <button
                             type="button"
                             className="button secondary"
-                            onClick={saveProfiles}
+                            onClick={sendConfigurationToBackend}
+                            disabled={backendLoading}
                         >
-                            {t("saveLocally")}
+                            {t("save")}
                         </button>
 
                         {selectedProfile && (
@@ -1728,28 +1793,45 @@ function DashboardPage() {
                                 )}
                             {!backendExperimentPickerError && (
                                 <div className="experiment-picker-list">
-                                    {experiments.map((experiment) => (
-                                        <button
-                                            key={experiment.experimentId}
-                                            type="button"
-                                            className="experiment-picker-item"
-                                            disabled={backendExperimentPickerLoading}
-                                            onClick={() =>
-                                                void selectBackendExperiment(
-                                                    experiment.experimentId
-                                                )
-                                            }
-                                        >
-                                            <strong>{experiment.experimentId}</strong>
-                                            <span>
-                                                {experiment.status}
-                                                {" · "}
-                                                {experiment.virtualMachines.length} VM(s)
-                                                {" · "}
-                                                {experiment.createdAt}
-                                            </span>
-                                        </button>
-                                    ))}
+                                    {experimentItems.map(
+                                        ({
+                                            experiment,
+                                            profileNames,
+                                            profileDescription,
+                                            displayTitle,
+                                        }) => {
+                                            return (
+                                                <button
+                                                    key={experiment.experimentId}
+                                                    type="button"
+                                                    className="experiment-picker-item"
+                                                    disabled={backendExperimentPickerLoading}
+                                                    onClick={() =>
+                                                        void selectBackendExperiment(
+                                                            experiment.experimentId
+                                                        )
+                                                    }
+                                                >
+                                                    <strong>{displayTitle}</strong>
+                                                    {profileDescription && (
+                                                        <span className="experiment-picker-description">
+                                                            {profileDescription}
+                                                        </span>
+                                                    )}
+                                                    <span>
+                                                        {experiment.status}
+                                                        {" · "}
+                                                        {experiment.virtualMachines.length} VM(s)
+                                                        {" · "}
+                                                        {experiment.createdAt}
+                                                    </span>
+                                                    {profileNames.length > 0 && (
+                                                        <span>{experiment.experimentId}</span>
+                                                    )}
+                                                </button>
+                                            );
+                                        }
+                                    )}
                                 </div>
                             )}
                         </section>
@@ -1877,7 +1959,7 @@ function DashboardPage() {
                             />
                             <ResultMetric
                                 label={t("energyConsumption")}
-                                value={`${simulationResult.totalEnergyConsumptionKwh.toFixed(3)} kWh`}
+                                value={`${simulationResult.totalEnergyConsumptionKwh.toFixed(5)} kWh`}
                             />
                             <ResultMetric
                                 label={t("movedData")}
@@ -1913,6 +1995,7 @@ function DashboardPage() {
                             <ResultBar
                                 label={t("energyConsumption")}
                                 value={simulationResult.totalEnergyConsumptionKwh}
+                                digits={5}
                                 max={Math.max(
                                     simulationResult.totalEnergyConsumptionKwh,
                                     1
@@ -2030,7 +2113,7 @@ function DashboardPage() {
                                                     <>
                                                         <td>{run.result.runtimeMs.toFixed(0)} ms</td>
                                                         <td>${run.result.totalIotCostUsd.toFixed(4)}</td>
-                                                        <td>{run.result.totalEnergyConsumptionKwh.toFixed(3)} kWh</td>
+                                                        <td>{run.result.totalEnergyConsumptionKwh.toFixed(5)} kWh</td>
                                                         <td>{run.result.totalMovedDataMb.toFixed(2)} MB</td>
                                                         <td>{run.result.totalVmTasksSimulated}</td>
                                                         <td>{run.result.averageTaskCompletionTimeMs?.toFixed(2) ?? "-"} ms</td>
@@ -2077,6 +2160,45 @@ function DashboardPage() {
                         <p className="generation-help">
                             Start data generation or prediction to display chart data.
                         </p>
+                    )}
+                    {activeVmPredictionSeries.length > 0 && (
+                        <div className="prediction-values-panel">
+                            <h4>{t("predictionValues")} — {activeVmName}</h4>
+                            <p className="generation-help">
+                                {predictionPointCount} forecast values, every {predictionIntervalSeconds} seconds.
+                            </p>
+                            <div className="comparison-table-wrapper">
+                                <table className="comparison-table">
+                                    <thead>
+                                        <tr>
+                                            <th>{t("forecastTime")}</th>
+                                            {activeVmPredictionSeries.map(({ model }) => (
+                                                <th key={model}>
+                                                    {t("predictedLoad")} ({model})
+                                                </th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {Array.from(
+                                            { length: predictionPointCount },
+                                            (_, index) => (
+                                                <tr key={index}>
+                                                    <td>+{(index + 1) * predictionIntervalSeconds} s</td>
+                                                    {activeVmPredictionSeries.map(({ model, values }) => (
+                                                        <td key={model}>
+                                                            {values[index] === undefined
+                                                                ? "—"
+                                                                : `${values[index].toFixed(2)}%`}
+                                                        </td>
+                                                    ))}
+                                                </tr>
+                                            )
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
                     )}
                     <div className="scaling-timeline">
                         <h4>Scaling Recommendations</h4>
@@ -2156,14 +2278,6 @@ function DashboardPage() {
                                     >
                                         Download CSV
                                     </button>
-                                    <button
-                                        type="button"
-                                        className="button secondary"
-                                        onClick={sendConfigurationToBackend}
-                                        disabled={backendLoading}
-                                    >
-                                        Save to backend
-                                    </button>
                                 </div>
                             }
                         />
@@ -2189,6 +2303,11 @@ function DashboardPage() {
     );
 }
 
+type ExperimentSort = {
+    key: "name" | "date";
+    ascending: boolean;
+};
+
 function ResultMetric({
     label,
     value,
@@ -2208,10 +2327,12 @@ function ResultBar({
     label,
     value,
     max,
+    digits = 2,
 }: {
     label: string;
     value: number;
     max: number;
+    digits?: number;
 }) {
     const percentage = Math.max(
         0,
@@ -2222,7 +2343,7 @@ function ResultBar({
         <div className="result-bar">
             <div className="result-bar-heading">
                 <span>{label}</span>
-                <strong>{value.toFixed(2)}</strong>
+                <strong>{value.toFixed(digits)}</strong>
             </div>
             <div className="result-bar-track">
                 <div

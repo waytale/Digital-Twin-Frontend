@@ -8,6 +8,7 @@ import hu.digital_twin.model.VmData;
 import hu.mta.sztaki.lpds.cloud.simulator.iaas.VirtualMachine;
 import hu.mta.sztaki.lpds.cloud.simulator.io.NetworkNode;
 import hu.mta.sztaki.lpds.cloud.simulator.Timed;
+import hu.mta.sztaki.lpds.cloud.simulator.iaas.resourcemodel.ResourceConsumption;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -38,14 +39,12 @@ public class TaskExecutor {
         String vmId = vm.getVa().id;
 
         // Átlagos terhelések és feladat utasítások lekérése az adott VM-hez
-        List<Double> loads = predictionData.getAvgLoadsPerMinute().get(vmId);
         List<Integer> tasks = predictionData.getTaskInstructionsPerMinute().get(vmId);
 
-        // Csak akkor hajtjuk végre a feladatokat, ha mindkét lista elérhető
-        if (loads != null && tasks != null) {
-            // Végigiterálunk minden percen és végrehajtjuk a megfelelő feladatokat
-            for (int i = 0; i < loads.size(); i++) {
-                executeTask(vm, loads.get(i), tasks.get(i), context, vmId);
+        // A feladatméret már tartalmazza a terhelésből számolt utasításszámot.
+        if (tasks != null) {
+            for (int task : tasks) {
+                executeTask(vm, task, context, vmId);
             }
         }
     }
@@ -72,8 +71,7 @@ public class TaskExecutor {
         for (int i = 0; i < predictionLength; i++) {
             // Baseline utasítások számának kiszámítása a VM aktuális használata alapján
             int instructions = calculateBaselineInstructions(vmData, context);
-            // Feladat végrehajtása inverz terheléssel (1 - usage)
-            executeTask(vm, 1 - vmData.getUsage(), instructions, context, vmData.getName());
+            executeTask(vm, instructions, context, vmData.getName());
         }
     }
 
@@ -85,47 +83,59 @@ public class TaskExecutor {
      *
      * @param vm A virtuális gép
      * @param vmId A VM azonosítója
-     * @param load A terhelés mértéke (0.0 - 1.0 között)
      * @param task A feladat utasításainak száma
      * @param context Szimulációs kontextus
      * @throws NetworkNode.NetworkException Ha hálózati hiba történik
      */
-    public void executeNormalTask(VirtualMachine vm, String vmId, double load, int task,
+    public void executeNormalTask(VirtualMachine vm, String vmId, int task,
                                   SimulationContext context) throws NetworkNode.NetworkException {
-        executeTask(vm, load, task, context, vmId);
+        executeTask(vm, task, context, vmId);
     }
 
     /**
      * Feladat elosztása egy VM és egy backup VM között
      *
-     * Ez a metódus egy feladatot oszt el két VM között terheléselosztás céljából.
-     * A terhelést és a feladatot a LOAD_SPLIT_RATIO szerint osztja fel.
+     * Ez a metódus a feladat utasításait egyenlően osztja el a két VM között.
      *
      * @param originalVm Az eredeti virtuális gép
      * @param backupVm A backup virtuális gép
-     * @param load A teljes terhelés
      * @param task A teljes feladat utasításainak száma
      * @param context Szimulációs kontextus
      * @param vmId A VM azonosítója
      * @throws NetworkNode.NetworkException Ha hálózati hiba történik
      */
     public void distributeTaskBetweenVms(VirtualMachine originalVm, VirtualMachine backupVm,
-                                         double load, int task, SimulationContext context,
+                                         int task, SimulationContext context,
                                          String vmId) throws NetworkNode.NetworkException {
-        // Terhelés és feladat felezése a konstans arány szerint
-        double halfLoad = Math.round(load * SimulationConstants.LOAD_SPLIT_RATIO);
-        long halfTask = Math.round(task * SimulationConstants.LOAD_SPLIT_RATIO);
+        if (task < 0) {
+            throw new IllegalArgumentException("Task instructions cannot be negative.");
+        }
+        long firstTask = Math.round(task * SimulationConstants.LOAD_SPLIT_RATIO);
+        long secondTask = task - firstTask;
 
-        // Feladat végrehajtása az eredeti VM-en
+        // A VM kapacitása korlátozza az egy tick alatt feldolgozható mennyiséget.
         long startTime = Timed.getFireCount();
-        originalVm.newComputeTask(halfTask, 1 - halfLoad,
-                createDataTransferHandler(context, originalVm, vmId,
-                        () -> context.getMetrics().recordTaskCompletion(
-                                Timed.getFireCount() - startTime)));
+        if (firstTask > 0) {
+            requireAcceptedTask(originalVm.newComputeTask(
+                    firstTask,
+                    ResourceConsumption.unlimitedProcessing,
+                    createDataTransferHandler(context, originalVm, vmId,
+                            () -> context.getMetrics().recordTaskCompletion(
+                                    Timed.getFireCount() - startTime))
+            ), vmId);
+        }
 
         // Feladat végrehajtása a backup VM-en
-        backupVm.newComputeTask(halfTask, 1 - halfLoad,
-                createDataTransferHandler(context, backupVm, vmId));
+        if (secondTask > 0) {
+            long backupStartTime = Timed.getFireCount();
+            requireAcceptedTask(backupVm.newComputeTask(
+                    secondTask,
+                    ResourceConsumption.unlimitedProcessing,
+                    createDataTransferHandler(context, backupVm, vmId,
+                            () -> context.getMetrics().recordTaskCompletion(
+                                    Timed.getFireCount() - backupStartTime))
+            ), backupVm.getVa().id);
+        }
 
         // Metrikák frissítése a teljes feladat mennyiségével
         context.getMetrics().addTasks(task);
@@ -135,31 +145,41 @@ public class TaskExecutor {
      * Privát metódus egy feladat végrehajtásához egy VM-en
      *
      * Ez a központi metódus, amely ténylegesen végrehajtja a feladatokat.
-     * Normalizálja a terhelést és létrehozza a szükséges event handlereket.
+     * Létrehozza a szükséges event handlereket.
      *
      * @param vm A virtuális gép
-     * @param load A terhelés (normalizálásra kerül)
      * @param task A feladat utasításainak száma
      * @param context Szimulációs kontextus
      * @param vmId A VM azonosítója
      * @throws NetworkNode.NetworkException Ha hálózati hiba történik
      */
-    private void executeTask(VirtualMachine vm, double load, int task, SimulationContext context, String vmId)
+    private void executeTask(VirtualMachine vm, int task, SimulationContext context, String vmId)
             throws NetworkNode.NetworkException {
-        // Terhelés normalizálása a megengedett tartományba (MIN_LOAD és MAX_LOAD között)
-        double normalizedLoad = Math.max(SimulationConstants.MIN_LOAD,
-                Math.min(SimulationConstants.MAX_LOAD, load));
+        if (task < 0) {
+            throw new IllegalArgumentException("Task instructions cannot be negative.");
+        }
+        if (task == 0) {
+            return;
+        }
 
         // Új számítási feladat indítása a VM-en
-        // A második paraméter (1 - normalizedLoad) a rendelkezésre álló CPU kapacitást jelenti
         long startTime = Timed.getFireCount();
-        vm.newComputeTask(task, 1 - normalizedLoad,
+        requireAcceptedTask(vm.newComputeTask(
+                task,
+                ResourceConsumption.unlimitedProcessing,
                 createDataTransferHandler(context, vm, vmId,
                         () -> context.getMetrics().recordTaskCompletion(
-                                Timed.getFireCount() - startTime)));
+                                Timed.getFireCount() - startTime))
+        ), vmId);
 
         // Metrikák frissítése a végrehajtott feladatok számával
         context.getMetrics().addTasks(task);
+    }
+
+    private void requireAcceptedTask(ResourceConsumption consumption, String vmId) {
+        if (consumption == null) {
+            throw new IllegalStateException("VM could not accept compute task: " + vmId);
+        }
     }
 
     /**

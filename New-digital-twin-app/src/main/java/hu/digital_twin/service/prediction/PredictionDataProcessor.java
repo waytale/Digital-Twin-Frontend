@@ -74,7 +74,10 @@ public class PredictionDataProcessor {
      * Egy adott időablak (perc) terhelési értékeinek átlaga
      */
     private double calculateAverageLoad(List<Double> window) {
-        return window.stream().mapToDouble(d -> d).average().orElse(0.0);
+        return window.stream()
+                .mapToDouble(SimulationConstants::clampLoadPercent)
+                .average()
+                .orElse(0.0);
     }
 
     /**

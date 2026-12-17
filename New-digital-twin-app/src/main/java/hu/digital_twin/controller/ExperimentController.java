@@ -41,4 +41,13 @@ public class ExperimentController {
                 ? ResponseEntity.notFound().build()
                 : ResponseEntity.ok(experiment);
     }
+
+    @DeleteMapping("/{experimentId}")
+    public ResponseEntity<Void> delete(
+            @PathVariable("experimentId") String experimentId
+    ) {
+        return experimentService.delete(experimentId)
+                ? ResponseEntity.noContent().build()
+                : ResponseEntity.notFound().build();
+    }
 }

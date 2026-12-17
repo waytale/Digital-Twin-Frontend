@@ -3,6 +3,7 @@ package hu.digital_twin.service.util;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
@@ -14,7 +15,15 @@ import org.springframework.web.client.RestTemplate;
 public class DataSenderService {
 
     // RestTemplate példány, amely HTTP kérések lebonyolításáért felel
-    private final RestTemplate restTemplate = new RestTemplate();
+    private final RestTemplate restTemplate = createRestTemplate();
+
+    // Időkorlát nélkül egy nem válaszoló cél a hívót végtelen ideig blokkolná
+    private static RestTemplate createRestTemplate() {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(2_000);
+        requestFactory.setReadTimeout(5_000);
+        return new RestTemplate(requestFactory);
+    }
 
     /**
      * JSON formátumú adat elküldése egy megadott URL-re HTTP POST metódussal.

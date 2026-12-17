@@ -11,9 +11,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.io.IOException;
 import java.nio.file.*;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CopyOnWriteArrayList;
 import com.dummyapp.service.DummyService;
 
 @RestController
@@ -21,7 +21,8 @@ import com.dummyapp.service.DummyService;
 public class DummyController {
 
     // Szálbiztos lista a beérkezett szimulációs eredmények tárolására
-    private final List<SimulationResultDto> storedSimulations = new CopyOnWriteArrayList<>();
+    private final Object simulationsLock = new Object();
+    private final List<SimulationResultDto> storedSimulations = new ArrayList<>();
 
     // A ChartService, amely a grafikonok és összehasonlító táblák generálásáért felel
     private final ChartService chartService;
@@ -59,28 +60,38 @@ public class DummyController {
             // JSON feldolgozása SimulationResultDto objektummá
             SimulationResultDto simulation = mapper.readValue(data, SimulationResultDto.class);
 
-            // Az objektum hozzáadása a tárolt listához
-            storedSimulations.add(simulation);
-
-            // Ha még nincs meg a szükséges számú adat (3), akkor csak jelezze, hogy vár továbbiakat
-            if (storedSimulations.size() < 3) {
+            List<SimulationResultDto> comparisonBatch = addAndTakeComparisonBatch(simulation);
+            if (comparisonBatch.isEmpty()) {
                 return ResponseEntity.ok("Data received. Waiting for more data.");
             }
 
             // Amint megvan a szükséges adat, elindítja a grafikonok generálását
-            chartService.generateCharts(storedSimulations);
+            chartService.generateCharts(comparisonBatch);
 
             // Összehasonlító táblakép generálása
-            chartService.generateComparisonTableImage(storedSimulations);
-
-            // A tárolt adatok törlése a következő körre
-            storedSimulations.clear();
+            chartService.generateComparisonTableImage(comparisonBatch);
 
             return ResponseEntity.ok("JSON file saved: " + filename);
 
         } catch (IOException e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body("Error while saving: " + e.getMessage());
+        }
+    }
+
+    List<SimulationResultDto> addAndTakeComparisonBatch(SimulationResultDto simulation) {
+        synchronized (simulationsLock) {
+            storedSimulations.add(simulation);
+            if (storedSimulations.size() < ChartService.REQUIRED_SIMULATION_COUNT) {
+                return List.of();
+            }
+
+            int batchStart = storedSimulations.size() - ChartService.REQUIRED_SIMULATION_COUNT;
+            List<SimulationResultDto> batch = List.copyOf(
+                    storedSimulations.subList(batchStart, storedSimulations.size())
+            );
+            storedSimulations.clear();
+            return batch;
         }
     }
 

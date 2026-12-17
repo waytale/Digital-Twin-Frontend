@@ -8,6 +8,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
@@ -43,14 +44,41 @@ public class SchemaInitializer {
 
     private static void migrateLegacyTimestamps(DataSource dataSource) {
         try (Connection connection = dataSource.getConnection()) {
+            addColumnIfMissing(connection, "experiment", "display_name");
+            addColumnIfMissing(connection, "load_profile", "description");
             for (TimestampColumn timestampColumn : TIMESTAMP_COLUMNS) {
                 migrateTimestampColumn(connection, timestampColumn);
             }
         } catch (SQLException exception) {
             throw new IllegalStateException(
-                    "Could not migrate legacy database timestamps.",
+                    "Could not migrate legacy database schema.",
                     exception
             );
+        }
+    }
+
+    private static void addColumnIfMissing(
+            Connection connection,
+            String table,
+            String column
+    ) throws SQLException {
+        boolean columnExists = false;
+        try (Statement statement = connection.createStatement();
+             ResultSet columns = statement.executeQuery("PRAGMA table_info(" + table + ")")) {
+            while (columns.next()) {
+                if (column.equals(columns.getString("name"))) {
+                    columnExists = true;
+                    break;
+                }
+            }
+        }
+
+        if (!columnExists) {
+            try (Statement statement = connection.createStatement()) {
+                statement.executeUpdate(
+                        "ALTER TABLE " + table + " ADD COLUMN " + column + " TEXT"
+                );
+            }
         }
     }
 

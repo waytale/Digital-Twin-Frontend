@@ -25,6 +25,9 @@ public class Experiment {
     @Column(length = 4000)
     private String errorMessage;
 
+    @Column(length = 4000)
+    private String displayName;
+
     @Column(nullable = false)
     private int scenarioDurationSeconds = 60;
 
@@ -91,6 +94,14 @@ public class Experiment {
 
     public void setErrorMessage(String errorMessage) {
         this.errorMessage = errorMessage;
+    }
+
+    public String getDisplayName() {
+        return displayName;
+    }
+
+    public void setDisplayName(String displayName) {
+        this.displayName = displayName;
     }
 
     public int getScenarioDurationSeconds() {

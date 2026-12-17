@@ -63,7 +63,7 @@ class LinearRegressionModel(PredictorModel):
 
 def get_database_data():
     """Adatbázisból adatok lekérése és paraméterek feldolgozása"""
-    feature = sys.argv[1]
+    feature = resolve_feature_column(sys.argv[1])
     based_on = int(sys.argv[2])
     pred_length = int(sys.argv[3])
     vm_count = int(sys.argv[4])
@@ -90,6 +90,16 @@ def get_database_data():
     conn.close()
 
     return rows, based_on, pred_length, vm_count
+
+
+def resolve_feature_column(feature_name):
+    normalized_name = feature_name.strip().lower().replace("-", "_").replace(" ", "_")
+    if normalized_name in {"cpu", "cpu_usage", "usage"}:
+        return "usage"
+    raise ValueError(
+        f"Unsupported prediction feature '{feature_name}'. "
+        "CPU prediction must use the VM usage metric."
+    )
 
 
 def calculate_error_metrics(data):

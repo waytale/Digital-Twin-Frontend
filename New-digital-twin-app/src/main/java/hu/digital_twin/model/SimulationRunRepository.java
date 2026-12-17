@@ -5,4 +5,5 @@ import java.util.List;
 
 public interface SimulationRunRepository extends JpaRepository<SimulationRun, Long> {
     List<SimulationRun> findByExperimentId(String experimentId);
+    void deleteByExperimentId(String experimentId);
 }

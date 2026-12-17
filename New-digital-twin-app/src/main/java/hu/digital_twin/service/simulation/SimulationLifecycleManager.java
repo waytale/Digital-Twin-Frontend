@@ -14,6 +14,8 @@ import hu.u_szeged.inf.fog.simulator.util.EnergyDataCollector;
 import org.springframework.stereotype.Service;
 
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * A szimuláció teljes életciklusát vezérlő szolgáltatás.
@@ -65,6 +67,14 @@ public class SimulationLifecycleManager {
      */
     public void startSimulation(SimulationContext context) {
         Timed.simulateUntilLastEvent(); // elindítja az összes eddig beütemezett esemény szimulációját
+        Set<String> missingVms = new TreeSet<>(context.getMaxInstrPerSecond().keySet()); // kért VM-ek
+        context.getIaasContext().iaas.machines.forEach(machine ->
+                machine.listVMs().forEach(vm -> missingVms.remove(vm.getVa().id)));
+        if (!missingVms.isEmpty()) {
+            throw new IllegalStateException("Not enough physical capacity to deploy: "
+                    + String.join(", ", missingVms)
+                    + ". Increase the number of physical machines or reduce the VM resources.");
+        }
         boolean hasDeployedVm = context.getIaasContext().iaas.machines.stream()
                 .anyMatch(machine -> !machine.listVMs().isEmpty());
         if (!hasDeployedVm) {
@@ -125,6 +135,15 @@ public class SimulationLifecycleManager {
         if (backUpVms != null && !backUpVms.isEmpty()) {
             backUpVms.clear(); // backup VM-ek eltávolítása a memóriából
         }
+    }
+
+    /**
+     * A szimulátor globális állapotának alaphelyzetbe állítása (események, óra, energiamérők).
+     */
+    public void resetSimulatorState() {
+        EnergyDataCollector.energyCollectors.clear();
+        EnergyDataCollector.readings.clear();
+        Timed.resetTimed();
     }
 
     public long getStarttime() {
